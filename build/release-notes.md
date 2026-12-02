@@ -1,1 +1,1 @@
-Déploiement n°47 — Impression et PDF : numérotation des pages en pied de page (Page x / y) ; « Imprimer / PDF » ouvre un PDF numéroté sous Windows
+Déploiement n°48 — Aperçu des PV diffusés : chaque PV affiche son propre contenu (descriptif figé à la diffusion, photos ajoutées ensuite masquées dans les PV antérieurs)

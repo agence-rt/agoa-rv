@@ -1,5 +1,6 @@
 # Déploiements AGOA PV
 
+- **n°48** — v0.48.0 — 2026-12-02 — Aperçu des PV diffusés : chaque PV affiche son propre contenu (descriptif figé à la diffusion, photos ajoutées ensuite masquées dans les PV antérieurs)
 - **n°47** — v0.47.0 — 2026-11-20 — Impression et PDF : numérotation des pages en pied de page (Page x / y) ; « Imprimer / PDF » ouvre un PDF numéroté sous Windows
 - **n°46** — v0.46.0 — 2026-11-20 — PDF : fond blanc aussi avec « Enregistrer en PDF » ; impression sans bandes colorées sur le côté des points ; un point n'est plus coupé par un changement de page
 - **n°45** — v0.45.0 — 2026-11-20 — Rédaction : photos et localisation sur plan ajoutables dès la rédaction d'un nouveau point ; PV imprimé : 3 photos par ligne
