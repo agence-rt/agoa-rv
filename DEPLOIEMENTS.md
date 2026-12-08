@@ -1,5 +1,6 @@
 # Déploiements AGOA PV
 
+- **n°50** — v0.50.0 — 2026-12-08 — Planning : la semaine de la date du PV est en vert (écran et PV imprimé)
 - **n°49** — v0.49.0 — 2026-12-08 — Clic-glisser : déplacer un point dans son lot (numéros réajustés) et réordonner les photos
 - **n°48** — v0.48.0 — 2026-12-02 — Aperçu des PV diffusés : chaque PV affiche son propre contenu (descriptif figé à la diffusion, photos ajoutées ensuite masquées dans les PV antérieurs)
 - **n°47** — v0.47.0 — 2026-11-20 — Impression et PDF : numérotation des pages en pied de page (Page x / y) ; « Imprimer / PDF » ouvre un PDF numéroté sous Windows
