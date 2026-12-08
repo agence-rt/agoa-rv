@@ -279,7 +279,8 @@ table.t td.c,table.t th.c{text-align:center;width:90px}
 .gantt td.lbl{padding:4px 8px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;position:sticky;left:0;background:var(--paper);z-index:1}
 .gantt th.lbl{position:sticky;left:0;z-index:2;text-align:left}
 .gantt td.w{min-width:34px;position:relative}
-.gantt td.w.now{background:var(--brand-soft)}
+.gantt td.w.pvw{background:#dff3e3}
+.gantt th.pvw{background:#2e9e5b;color:#fff}
 .gantt .bar{position:absolute;top:6px;bottom:6px;border-radius:2px}
 
 /* overlay / modal */
@@ -363,6 +364,8 @@ table.t td.c,table.t th.c{text-align:center;width:90px}
 .doc .gt th{font-weight:500;color:#555;padding:2px}
 .doc .gt td.l{padding:2px 5px;white-space:nowrap;font-size:10.5px}
 .doc .gt td.w{position:relative}
+.doc .gt td.w.pvw{background:#dff3e3}
+.doc .gt th.pvw{background:#2e9e5b;color:#fff}
 .doc .gt .bar{position:absolute;top:4px;bottom:4px;border-radius:1px}
 .doc .ft{font-size:10px;color:#666;text-align:right;margin-top:24px}
 
@@ -1651,21 +1654,22 @@ function viewPlanning(d) {
   </section>`;
 }
 
-function gantt(d, forDoc) {
+function gantt(d, forDoc, ref) {
+  if (!ref) { const cp = typeof curPv === "function" ? curPv() : null; ref = (cp && cp.date) || todayISO(); } // semaine de la réunion (PV) en vert
   const rows = [...(d.planning || [])].filter(r => r.debut).sort((a, b) => a.debut.localeCompare(b.debut));
   if (!rows.length) return "";
   const start = mondayOf(rows.reduce((m, r) => r.debut < m ? r.debut : m, rows[0].debut));
   const endIso = rows.reduce((m, r) => (r.fin || r.debut) > m ? (r.fin || r.debut) : m, rows[0].fin || rows[0].debut);
   const weeks = []; for (let w = start; w <= endIso && weeks.length < 60; w = addDays(w, 7)) weeks.push(w);
-  const today = todayISO(); const byId = Object.fromEntries((d.intervenants || []).map(i => [i.id, i]));
-  const head = weeks.map(w => `<th title="Semaine du ${fmt(w)}">S${isoWeek(w)}${forDoc ? "" : `<br><span style="font-weight:400">${fmt(w).slice(0, 5)}</span>`}</th>`).join("");
+  const today = ref; const byId = Object.fromEntries((d.intervenants || []).map(i => [i.id, i]));
+  const head = weeks.map(w => `<th class="${today >= w && today <= addDays(w, 6) ? "pvw" : ""}" title="Semaine du ${fmt(w)}${today >= w && today <= addDays(w, 6) ? " — semaine de la réunion" : ""}">S${isoWeek(w)}${forDoc ? "" : `<br><span style="font-weight:400">${fmt(w).slice(0, 5)}</span>`}</th>`).join("");
   const body = rows.map(r => {
     const i = byId[r.intId]; const col = i ? lotColor(i.lot) : "#5A6670"; const f = r.fin || r.debut;
     const cells = weeks.map(w => {
-      const we = addDays(w, 6); if (f < w || r.debut > we) return `<td class="w ${today >= w && today <= we ? "now" : ""}"></td>`;
+      const we = addDays(w, 6); if (f < w || r.debut > we) return `<td class="w ${today >= w && today <= we ? "pvw" : ""}"></td>`;
       const a = r.debut > w ? (new Date(r.debut) - new Date(w)) / 864e5 : 0;
       const b = f < we ? (new Date(f) - new Date(w)) / 864e5 + 1 : 7;
-      return `<td class="w ${today >= w && today <= we ? "now" : ""}"><span class="bar" style="left:${a / 7 * 100}%;right:${100 - b / 7 * 100}%;background:${col}"></span></td>`;
+      return `<td class="w ${today >= w && today <= we ? "pvw" : ""}"><span class="bar" style="left:${a / 7 * 100}%;right:${100 - b / 7 * 100}%;background:${col}"></span></td>`;
     }).join("");
     return `<tr><td class="${forDoc ? "l" : "lbl"}">${i ? `<span class="lot" style="background:${col};min-width:18px;height:18px;font-size:11px;margin-right:6px">${esc(i.lot)}</span>` : ""}${esc(r.libelle || (i ? i.nom : ""))}</td>${cells}</tr>`;
   }).join("");
@@ -2759,7 +2763,7 @@ function docHTML(pv, R = REP_DEFAULT) {
   })();
   const others = only ? PTS.filter(p => p.intId !== only.id && (p.also || []).includes(only.id) && visible(p)).sort((x, y) => x.num.localeCompare(y.num, "fr", { numeric: true })) : [];
   const nextTxt = pr.date ? `Prochaine réunion le ${esc(fmtLong(pr.date))}${pr.heure ? " à " + esc(pr.heure.replace(":", "h")) : ""}${pr.lieu ? " — " + esc(pr.lieu) : ""}` : "";
-  const plan = R.planning && d.planningInPv !== false ? gantt(d, true) : "";
+  const plan = R.planning && d.planningInPv !== false ? gantt(d, true, pv.date) : "";
   return `<article class="doc">
     <div class="hd"><img src="${agenceLogo(d)}" alt=""><div class="ag"><b>${esc(a.nom)}</b><br>${esc(a.lignes).replace(/\n/g, "<br>")}</div></div>
     <h1>Compte rendu n° ${n}${only ? `<span style="font-size:15px;font-weight:500"> — extrait lot ${esc(only.lot)} ${esc(only.nom)}</span>` : ""}</h1>
