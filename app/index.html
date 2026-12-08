@@ -181,6 +181,11 @@ table.t td.c,table.t th.c{text-align:center;width:90px}
 .pt.s-realise{border-left-color:var(--ok)}
 .pt.s-new{border-left-color:var(--plan)}
 .pt.s-open{border-left-color:var(--rule)}
+.grip{cursor:grab;user-select:none;color:var(--ink-3);font-size:18px;line-height:1;padding:2px 4px;border-radius:4px}
+.grip:hover{background:var(--panel);color:var(--ink)}
+.grip:active{cursor:grabbing}
+.dragging{opacity:.45}
+.drop-over{outline:2px dashed var(--brand);outline-offset:2px}
 .pt-h{display:flex;align-items:center;gap:10px;padding:9px 12px;flex-wrap:wrap}
 .pt-h .ttl{font-weight:600;flex:1;min-width:160px}
 .pt.collapsed .pt-h .ttl{font-weight:500;color:var(--ink-2)}
@@ -1230,9 +1235,9 @@ function ptAt(p, pv) { const x = pv && pv.snap && pv.snap[p.id]; return x ? { ..
 function diffusePatch(pv) { const latest = !S.pvs.some(x => +x.num > +pv.num); return { statut: "diffuse", transmis: pv.transmis || todayISO(), ...(latest || !pv.snap ? { snap: pvSnapshot(pv) } : {}) }; }
 // Bande de photos (point ou commentaires généraux) : ouverture pour annoter, flèches pour changer l'ordre.
 function photoStrip(pid, phs, ro, alt) {
-  return `<div class="ph-list">${phs.map((ph, i) => `<div class="ph-row"><button class="ph-th" data-act="${ro ? "ph-open" : "ph-anno"}" data-id="${ph.id}" title="${ro ? "Voir la photo" : "Annoter la photo"}">${phView(ph, { alt: ph.cap || alt, lazy: true })}</button>
+  return `<div class="ph-list">${phs.map((ph, i) => `<div class="ph-row" data-phrow="${ph.id}"><button class="ph-th" data-act="${ro ? "ph-open" : "ph-anno"}" data-id="${ph.id}" title="${ro ? "Voir la photo" : "Annoter la photo"}">${phView(ph, { alt: ph.cap || alt, lazy: true })}</button>
     <div class="ph-info">${ro ? `<div>${esc(ph.cap || "")}</div>` : `<input type="text" data-phcap="${ph.id}" value="${esc(ph.cap || "")}" placeholder="Légende de la photo" aria-label="Légende de la photo">`}
-      ${ro ? "" : `<div class="ph-btns"><button class="btn sm" data-act="ph-anno" data-id="${ph.id}">Annoter${(ph.shapes || []).length ? ` (${ph.shapes.length})` : ""}</button><button class="btn sm" data-act="ph-crop" data-id="${ph.id}">Cadrer</button><button class="btn sm danger" data-act="ph-del" data-id="${ph.id}">Retirer</button>${phs.length < 2 ? "" : `<span class="ph-ord"><button class="btn ghost sm" data-act="ph-move" data-id="${ph.id}" data-dir="-1" ${i ? "" : "disabled"} title="Déplacer avant" aria-label="Déplacer la photo avant">◀</button><span class="small muted">${i + 1}/${phs.length}</span><button class="btn ghost sm" data-act="ph-move" data-id="${ph.id}" data-dir="1" ${i < phs.length - 1 ? "" : "disabled"} title="Déplacer après" aria-label="Déplacer la photo après">▶</button></span>`}</div>`}</div></div>`).join("")}
+      ${ro ? "" : `<div class="ph-btns">${phs.length < 2 ? "" : `<span class="grip" draggable="true" data-dragph="${ph.id}" title="Glisser pour changer la position de la photo" aria-label="Déplacer la photo">⠿</span>`}<button class="btn sm" data-act="ph-anno" data-id="${ph.id}">Annoter${(ph.shapes || []).length ? ` (${ph.shapes.length})` : ""}</button><button class="btn sm" data-act="ph-crop" data-id="${ph.id}">Cadrer</button><button class="btn sm danger" data-act="ph-del" data-id="${ph.id}">Retirer</button>${phs.length < 2 ? "" : `<span class="ph-ord"><button class="btn ghost sm" data-act="ph-move" data-id="${ph.id}" data-dir="-1" ${i ? "" : "disabled"} title="Déplacer avant" aria-label="Déplacer la photo avant">◀</button><span class="small muted">${i + 1}/${phs.length}</span><button class="btn ghost sm" data-act="ph-move" data-id="${ph.id}" data-dir="1" ${i < phs.length - 1 ? "" : "disabled"} title="Déplacer après" aria-label="Déplacer la photo après">▶</button></span>`}</div>`}</div></div>`).join("")}
     ${ro ? "" : `<label class="ph-add">${ICON.cam}Ajouter des photos<input type="file" accept="image/*" multiple hidden data-photos="${pid}"></label>${TOUCH ? `<label class="ph-add" data-cam>${ICON.cam}Prendre une photo<input type="file" accept="image/*" capture="environment" hidden data-photos="${pid}"></label>` : ""}`}</div>`;
 }
 async function delPhoto(id) {
@@ -1241,6 +1246,39 @@ async function delPhoto(id) {
   if (ph.assetId && CAP.assets) { try { await CAP.assets.delete(ph.assetId); } catch {} }
   await safe(Store.del(dPath() + "/photos/" + id));
 }
+async function reorderPhoto(id, tid) {
+  const a = S.photos.find(x => x.id === id), b = S.photos.find(x => x.id === tid); if (!a || !b || id === tid || a.pointId !== b.pointId) return;
+  const list = photosOf(a.pointId, a.pointId === "gen" ? a.pv : null); const i = list.findIndex(x => x.id === id), j = list.findIndex(x => x.id === tid); if (i < 0 || j < 0) return;
+  list.splice(j, 0, list.splice(i, 1)[0]);
+  for (let k = 0; k < list.length; k++) { const o = (k + 1) * 10; if (list[k].ord !== o) { list[k].ord = o; await safe(Store.update(dPath() + "/photos/" + list[k].id, { ord: o })); } }
+  scheduleMain();
+}
+// Déplacement d'un point dans son lot : il prend la place de la cible, les points intermédiaires décalent d'un cran ; numéros réajustés (ex. 3.12 → 3.08).
+async function reorderPoint(id, tid) {
+  const a = S.points.find(x => x.id === id), b = S.points.find(x => x.id === tid);
+  if (!a || !b || id === tid || a.intId !== b.intId || String(a.lot) !== String(b.lot)) return;
+  const lot = String(a.lot); const list = S.points.filter(x => x.intId === a.intId && String(x.lot) === lot).sort((x, y) => (x.seq || 0) - (y.seq || 0));
+  const i = list.findIndex(x => x.id === id), j = list.findIndex(x => x.id === tid); if (i < 0 || j < 0) return;
+  const lo = Math.min(i, j), hi = Math.max(i, j); const seg = list.slice(lo, hi + 1); const slots = seg.map(x => x.seq);
+  seg.splice(i - lo, 1).forEach(m => seg.splice(j - lo, 0, m));
+  const ch = [];
+  seg.forEach((x, k) => { const num = `${lot}.${String(slots[k]).padStart(2, "0")}`; if (x.seq !== slots[k] || x.num !== num) { x.seq = slots[k]; x.num = num; ch.push(x); } });
+  scheduleMain();
+  for (const x of ch) await safe(Store.update(dPath() + "/points/" + x.id, { seq: x.seq, num: x.num }));
+  if (ch.length) toast(`Point ${a.num} déplacé`);
+}
+let dragSrc = null;
+document.addEventListener("dragstart", e => {
+  const g = e.target.closest && e.target.closest("[data-dragpt],[data-dragph]"); if (!g) return;
+  dragSrc = g.dataset.dragpt ? { k: "pt", id: g.dataset.dragpt } : { k: "ph", id: g.dataset.dragph };
+  e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragSrc.id); } catch {}
+  const box = g.closest(dragSrc.k === "pt" ? ".pt" : ".ph-row"); if (box) { try { e.dataTransfer.setDragImage(box, 16, 16); } catch {} box.classList.add("dragging"); }
+});
+const dropBox = e => { if (!dragSrc) return null; const t = e.target.closest && e.target.closest(dragSrc.k === "pt" ? ".pt" : ".ph-row"); if (!t) return null; const id = dragSrc.k === "pt" ? t.id.slice(3) : t.dataset.phrow; return id && id !== dragSrc.id ? { t, id } : null; };
+const dropOk = x => dragSrc.k === "pt" ? (() => { const a = S.points.find(p => p.id === dragSrc.id), b = S.points.find(p => p.id === x.id); return a && b && a.intId === b.intId && String(a.lot) === String(b.lot); })() : (() => { const a = S.photos.find(p => p.id === dragSrc.id), b = S.photos.find(p => p.id === x.id); return a && b && a.pointId === b.pointId; })();
+document.addEventListener("dragover", e => { const x = dropBox(e); document.querySelectorAll(".drop-over").forEach(n => n.classList.remove("drop-over")); if (!x || !dropOk(x)) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; x.t.classList.add("drop-over"); });
+document.addEventListener("drop", e => { const x = dropBox(e); if (!x || !dropOk(x)) return; e.preventDefault(); const s = dragSrc; dragSrc = null; document.querySelectorAll(".drop-over,.dragging").forEach(n => n.classList.remove("drop-over", "dragging")); (s.k === "pt" ? reorderPoint : reorderPhoto)(s.id, x.id); });
+document.addEventListener("dragend", () => { dragSrc = null; document.querySelectorAll(".drop-over,.dragging").forEach(n => n.classList.remove("drop-over", "dragging")); });
 async function movePhoto(id, dir) {
   const ph = S.photos.find(x => x.id === id); if (!ph) return;
   const list = photosOf(ph.pointId, ph.pointId === "gen" ? ph.pv : null); const i = list.findIndex(x => x.id === id); const j = i + dir;
@@ -1290,15 +1328,17 @@ function pinsSVG(plan, pts, n, opts = {}) {
 }
 const planView = (plan, pts, n, opt = {}) => cropView(plan, docSrc(plan), pinsSVG(plan, pts, n, opt), { alt: opt.alt || plan.nom, lazy: opt.lazy, maxVh: opt.maxVh });
 
+const gripPt = id => `<span class="grip" draggable="true" data-dragpt="${id}" title="Glisser pour changer la position du point (les numéros du lot sont réajustés)" aria-label="Déplacer le point">⠿</span>`;
 function pointCard(p, pv, ro) {
   if (ro) p = ptAt(p, pv);
+  const gr = ro ? "" : gripPt(p.id);
   const n = pv.num; const st = ptState(p, n); const col = lotColor(p.lot); const d = D();
   if (S.edit && S.edit.mode === "edit" && S.edit.id === p.id && !ro) return pointForm(p, null);
   const late = isLate(p, pv, st);
   const due = p.echeance ? `<span class="tag due ${late ? "late" : ""}">${late ? "Échéance dépassée " : "Échéance "}${fmt(p.echeance)}</span>` : "";
   const tag = p.memo && (st === "new" || st === "open") ? '<span class="tag memo">Pour mémoire</span>' : TAG[st];
-  if (st === "past") { const r = realAt(p); return `<div class="pt s-realise collapsed past" id="pt-${p.id}"><div class="pt-h"><span class="pnum" style="background:${col}">${esc(p.num)}</span><span class="ttl">${esc(p.titre)}</span><span class="tag ok">${p.memo ? "Clos" : "Réalisé"}</span><span class="small muted">PV n°${r}</span></div></div>`; }
-  if (st === "realise") return `<div class="pt s-realise collapsed" id="pt-${p.id}"><div class="pt-h"><span class="pnum" style="background:${col}">${esc(p.num)}</span><span class="ttl">${esc(p.titre)}</span>${p.memo ? '<span class="tag ok">Clos</span>' : TAG.realise}${ro ? "" : `<button class="btn ghost sm" data-act="pt-decide" data-id="${p.id}" data-v="">Annuler</button>`}</div></div>`;
+  if (st === "past") { const r = realAt(p); return `<div class="pt s-realise collapsed past" id="pt-${p.id}"><div class="pt-h">${gr}<span class="pnum" style="background:${col}">${esc(p.num)}</span><span class="ttl">${esc(p.titre)}</span><span class="tag ok">${p.memo ? "Clos" : "Réalisé"}</span><span class="small muted">PV n°${r}</span></div></div>`; }
+  if (st === "realise") return `<div class="pt s-realise collapsed" id="pt-${p.id}"><div class="pt-h">${gr}<span class="pnum" style="background:${col}">${esc(p.num)}</span><span class="ttl">${esc(p.titre)}</span>${p.memo ? '<span class="tag ok">Clos</span>' : TAG.realise}${ro ? "" : `<button class="btn ghost sm" data-act="pt-decide" data-id="${p.id}" data-v="">Annuler</button>`}</div></div>`;
   const older = p.pv < n;
   const prev = older ? lastFlag(p, n) : null;
   const notes = Object.keys(p.notes || {}).map(Number).filter(k => k < n && p.notes[k]).sort((a, b) => a - b);
@@ -1309,7 +1349,7 @@ function pointCard(p, pv, ro) {
   const todo = p.todo || [];
   const hist = [`Créé au PV n°${p.pv}`].concat(Object.keys(p.events || {}).map(Number).filter(k => k < n).sort((a, b) => a - b).map(k => `${({ rappel: "rappel", urgent: "rappel urgent", realise: "réalisé" })[p.events[k]] || p.events[k]} au PV n°${k}`)).join(" · ");
   return `<div class="pt s-${st === "new" ? (p.memo ? "memo" : "new") : (p.memo && st === "open" ? "memo" : st)}" id="pt-${p.id}">
-    <div class="pt-h"><span class="pnum" style="background:${col}">${esc(p.num)}</span><span class="ttl">${esc(p.titre)}</span>${tag}${due}
+    <div class="pt-h">${gr}<span class="pnum" style="background:${col}">${esc(p.num)}</span><span class="ttl">${esc(p.titre)}</span>${tag}${due}
       ${lpl.map(plan => `<button class="chip" data-act="pin-view" data-id="${p.id}" data-plan="${plan.id}" title="Voir sur le plan">${ICON.pin}${esc(plan.nom)}</button>`).join("")}
       ${ro ? "" : `<button class="btn ghost sm" data-act="pt-pin" data-id="${p.id}">${ICON.pin}${lpl.length ? "Modifier la localisation" : "Localiser sur un plan"}</button><button class="btn ghost sm" data-act="pt-edit" data-id="${p.id}">Modifier</button>`}</div>
     <div class="pt-b">
